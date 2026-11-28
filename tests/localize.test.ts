@@ -126,5 +126,13 @@ describe("localization", () => {
     expect(localize(hassEn, "open_line_tooltip", { line: "15" })).toBe(
       "View line 15 info on titsa.com",
     );
+    expect(localize(hassEs, "editor_entities")).toBe("Paradas TITSA (una o varias)");
+    expect(localize(hassEn, "editor_entities")).toBe("TITSA stops (one or multiple)");
+    expect(localize(hassEs, "editor_accordion")).toContain("Modo acordeón");
+    expect(localize(hassEn, "editor_accordion")).toContain("Accordion mode");
+    expect(localize(hassEs, "editor_auto_expand_active")).toContain("sondeo activo");
+    expect(localize(hassEn, "editor_auto_expand_active")).toContain("active polling");
+    expect(localize(hassEs, "editor_collapse_when_paused")).toContain("en pausa");
+    expect(localize(hassEn, "editor_collapse_when_paused")).toContain("paused");
   });
 });

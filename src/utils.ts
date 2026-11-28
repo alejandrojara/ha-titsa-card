@@ -4,6 +4,7 @@ import type {
   TitsaArrival,
   TitsaCardConfig,
   TitsaSensorAttributes,
+  TitsaStopEntryConfig,
 } from "./types";
 
 const SPANISH_PARTICLES = new Set([
@@ -194,34 +195,99 @@ export function formatClockTime(iso: string | null | undefined, locale: string):
   }
 }
 
-/** Auto-discover the matching TITSA refresh button entity for the configured sensor. */
-export function findRefreshButtonEntity(
-  hass: HomeAssistant | undefined,
-  config: TitsaCardConfig,
-): string | undefined {
-  if (config.refresh_entity) {
-    return config.refresh_entity;
+/**
+ * Normalize single (`entity`) or multi-stop (`entities`) card configuration into
+ * an ordered, deduplicated list of per-stop entries.
+ */
+export function resolveConfiguredStops(config: TitsaCardConfig | undefined): TitsaStopEntryConfig[] {
+  if (!config) return [];
+
+  if (Array.isArray(config.entities) && config.entities.length > 0) {
+    const seen = new Set<string>();
+    const stops: TitsaStopEntryConfig[] = [];
+    for (const rawEntry of config.entities) {
+      if (typeof rawEntry === "string") {
+        const entity = rawEntry.trim();
+        if (!entity || seen.has(entity)) continue;
+        seen.add(entity);
+        stops.push({ entity });
+      } else if (rawEntry && typeof rawEntry === "object" && typeof rawEntry.entity === "string") {
+        const entity = rawEntry.entity.trim();
+        if (!entity || seen.has(entity)) continue;
+        seen.add(entity);
+        const entry: TitsaStopEntryConfig = { entity };
+        if (typeof rawEntry.title === "string" && rawEntry.title.trim()) {
+          entry.title = rawEntry.title.trim();
+        }
+        if (typeof rawEntry.refresh_entity === "string" && rawEntry.refresh_entity.trim()) {
+          entry.refresh_entity = rawEntry.refresh_entity.trim();
+        }
+        if (typeof rawEntry.max_arrivals === "number" && rawEntry.max_arrivals >= 1) {
+          entry.max_arrivals = Math.min(12, Math.floor(rawEntry.max_arrivals));
+        }
+        if (Array.isArray(rawEntry.lines)) {
+          const cleaned = [
+            ...new Set(rawEntry.lines.map((l) => normalizeLineCode(String(l))).filter(Boolean)),
+          ];
+          if (cleaned.length > 0) {
+            entry.lines = cleaned;
+          }
+        }
+        stops.push(entry);
+      }
+    }
+    return stops;
   }
-  if (!hass || !config.entity) {
+
+  if (typeof config.entity === "string" && config.entity.trim()) {
+    const entry: TitsaStopEntryConfig = { entity: config.entity.trim() };
+    if (typeof config.title === "string" && config.title.trim()) {
+      entry.title = config.title.trim();
+    }
+    if (typeof config.refresh_entity === "string" && config.refresh_entity.trim()) {
+      entry.refresh_entity = config.refresh_entity.trim();
+    }
+    if (typeof config.max_arrivals === "number" && config.max_arrivals >= 1) {
+      entry.max_arrivals = Math.min(12, Math.floor(config.max_arrivals));
+    }
+    if (Array.isArray(config.lines) && config.lines.length > 0) {
+      entry.lines = config.lines;
+    }
+    return [entry];
+  }
+
+  return [];
+}
+
+/** Auto-discover the matching TITSA refresh button entity for a given sensor entity ID. */
+export function findRefreshButtonForEntity(
+  hass: HomeAssistant | undefined,
+  entityId: string | undefined,
+  refreshEntityOverride?: string,
+): string | undefined {
+  if (refreshEntityOverride) {
+    return refreshEntityOverride;
+  }
+  if (!hass || !entityId) {
     return undefined;
   }
 
   // 1. Device-registry match via hass.entities (works regardless of entity_id language/renames)
-  const sensorReg = hass.entities?.[config.entity];
+  const sensorReg = hass.entities?.[entityId];
   if (sensorReg?.device_id && hass.entities) {
-    for (const [entityId, entry] of Object.entries(hass.entities)) {
+    for (const [candidateId, entry] of Object.entries(hass.entities)) {
       if (
         entry?.device_id === sensorReg.device_id &&
-        entityId.startsWith("button.") &&
-        hass.states[entityId]
+        candidateId.startsWith("button.") &&
+        hass.states[candidateId]
       ) {
-        return entityId;
+        return candidateId;
       }
     }
   }
 
   // 2. Smart slug fallback (Spanish _proxima_guagua/_linea_X -> _actualizar, English _next_bus/_line_X -> _refresh)
-  const slug = config.entity.replace(/^sensor\./, "");
+  const slug = entityId.replace(/^sensor\./, "");
   const bases = new Set<string>();
   for (const suffix of ["_proxima_guagua", "_next_bus"]) {
     if (slug.endsWith(suffix)) {
@@ -244,6 +310,19 @@ export function findRefreshButtonEntity(
   return undefined;
 }
 
+/** Auto-discover the matching TITSA refresh button entity for the configured sensor. */
+export function findRefreshButtonEntity(
+  hass: HomeAssistant | undefined,
+  config: TitsaCardConfig,
+): string | undefined {
+  const firstStop = resolveConfiguredStops(config)[0];
+  return findRefreshButtonForEntity(
+    hass,
+    config.entity || firstStop?.entity,
+    config.refresh_entity || firstStop?.refresh_entity,
+  );
+}
+
 /** Pick a sensible default ha-titsa sensor for the Home Assistant card picker stub. */
 export function findDefaultTitsaSensor(hass?: HomeAssistant): string {
   if (!hass?.states) return "";
@@ -263,21 +342,33 @@ export function getAvailableLinesForEntity(
   entityId: string | undefined,
 ): string[] {
   if (!hass || !entityId) return [];
-  const stateObj = hass.states[entityId];
-  if (!stateObj) return [];
-  const attrs = stateObj.attributes as TitsaSensorAttributes;
+  return getAvailableLinesForEntities(hass, [entityId]);
+}
+
+/** Return sorted list of known lines aggregated across one or more TITSA sensor entities. */
+export function getAvailableLinesForEntities(
+  hass: HomeAssistant | undefined,
+  entityIds: string[],
+): string[] {
+  if (!hass || entityIds.length === 0) return [];
   const set = new Set<string>();
-  if (typeof attrs.line === "string") {
-    const norm = normalizeLineCode(attrs.line);
-    if (norm) set.add(norm);
-  }
-  for (const line of attrs.filtered_lines ?? []) {
-    const norm = normalizeLineCode(String(line));
-    if (norm) set.add(norm);
-  }
-  for (const arrival of attrs.arrivals ?? []) {
-    const norm = normalizeLineCode(String(arrival.line));
-    if (norm) set.add(norm);
+  for (const entityId of entityIds) {
+    if (!entityId) continue;
+    const stateObj = hass.states[entityId];
+    if (!stateObj) continue;
+    const attrs = stateObj.attributes as TitsaSensorAttributes;
+    if (typeof attrs.line === "string") {
+      const norm = normalizeLineCode(attrs.line);
+      if (norm) set.add(norm);
+    }
+    for (const line of attrs.filtered_lines ?? []) {
+      const norm = normalizeLineCode(String(line));
+      if (norm) set.add(norm);
+    }
+    for (const arrival of attrs.arrivals ?? []) {
+      const norm = normalizeLineCode(String(arrival.line));
+      if (norm) set.add(norm);
+    }
   }
   return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }

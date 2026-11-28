@@ -7,11 +7,14 @@ import {
   extractArrivalsFromEntity,
   findDefaultTitsaSensor,
   findRefreshButtonEntity,
+  findRefreshButtonForEntity,
   formatDestination,
+  getAvailableLinesForEntities,
   isArrivalExpired,
   isNightLine,
   isPausedSnapshotStale,
   normalizeLineCode,
+  resolveConfiguredStops,
 } from "../src/utils";
 
 function mockHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
@@ -208,5 +211,92 @@ describe("utils", () => {
     expect(findDefaultTitsaSensor(hass)).toBe("sensor.tres_de_mayo_9386_proxima_guagua");
     expect(isNightLine("975")).toBe(true);
     expect(isNightLine("238")).toBe(false);
+  });
+
+  it("resolves single and multi-stop configs while preserving order, deduplicating, and normalizing overrides", () => {
+    expect(
+      resolveConfiguredStops({
+        type: "custom:ha-titsa-card",
+        entity: "sensor.tres_de_mayo_9386_proxima_guagua",
+        title: "Mi parada",
+        lines: ["15"],
+      }),
+    ).toEqual([
+      {
+        entity: "sensor.tres_de_mayo_9386_proxima_guagua",
+        title: "Mi parada",
+        lines: ["15"],
+      },
+    ]);
+
+    expect(
+      resolveConfiguredStops({
+        type: "custom:ha-titsa-card",
+        entities: [
+          " sensor.tres_de_mayo_9386_proxima_guagua ",
+          {
+            entity: "sensor.plaza_militar_2_9486_proxima_guagua",
+            title: "  Plaza Militar 2 (014)  ",
+            lines: ["014", "26", "14"],
+            max_arrivals: 20,
+            refresh_entity: "button.custom_9486",
+          },
+          "sensor.tres_de_mayo_9386_proxima_guagua",
+          "",
+        ],
+      }),
+    ).toEqual([
+      { entity: "sensor.tres_de_mayo_9386_proxima_guagua" },
+      {
+        entity: "sensor.plaza_militar_2_9486_proxima_guagua",
+        title: "Plaza Militar 2 (014)",
+        lines: ["14", "26"],
+        max_arrivals: 12,
+        refresh_entity: "button.custom_9486",
+      },
+    ]);
+  });
+
+  it("discovers per-stop refresh buttons and aggregates known lines across multiple stops", () => {
+    const hass = mockHass({
+      entities: {
+        "sensor.stop_a_proxima_guagua": { entity_id: "sensor.stop_a_proxima_guagua", device_id: "dA" },
+        "button.stop_a_actualizar": { entity_id: "button.stop_a_actualizar", device_id: "dA" },
+        "sensor.stop_b_proxima_guagua": { entity_id: "sensor.stop_b_proxima_guagua", device_id: "dB" },
+        "button.stop_b_actualizar": { entity_id: "button.stop_b_actualizar", device_id: "dB" },
+      },
+      states: {
+        "sensor.stop_a_proxima_guagua": {
+          entity_id: "sensor.stop_a_proxima_guagua",
+          state: "ok",
+          attributes: { filtered_lines: ["015", "232"], arrivals: [] },
+        },
+        "button.stop_a_actualizar": { entity_id: "button.stop_a_actualizar", state: "unknown", attributes: {} },
+        "sensor.stop_b_proxima_guagua": {
+          entity_id: "sensor.stop_b_proxima_guagua",
+          state: "ok",
+          attributes: {
+            arrivals: [
+              { line: "14", destination: "LAGUNA", minutes: 0, estimated_arrival: "2026-11-28T17:08:00Z" },
+              { line: "26", destination: "LAGUNA", minutes: 19, estimated_arrival: "2026-11-28T17:27:00Z" },
+            ],
+          },
+        },
+        "button.stop_b_actualizar": { entity_id: "button.stop_b_actualizar", state: "unknown", attributes: {} },
+      },
+    });
+
+    expect(findRefreshButtonForEntity(hass, "sensor.stop_a_proxima_guagua")).toBe(
+      "button.stop_a_actualizar",
+    );
+    expect(findRefreshButtonForEntity(hass, "sensor.stop_b_proxima_guagua")).toBe(
+      "button.stop_b_actualizar",
+    );
+    expect(
+      getAvailableLinesForEntities(hass, [
+        "sensor.stop_a_proxima_guagua",
+        "sensor.stop_b_proxima_guagua",
+      ]),
+    ).toEqual(["14", "15", "26", "232"]);
   });
 });

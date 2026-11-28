@@ -570,4 +570,351 @@ export const cardStyles = css`
     outline: 2px solid var(--titsa-green);
     outline-offset: 2px;
   }
+
+  /* ── Single-stop compact paused mode ── */
+  .header.minimal.compact-paused {
+    border-bottom: none;
+    padding: 12px 16px;
+  }
+
+  .paused-hint {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── Multi-stop Smart Accordion ── */
+  .multi-summary {
+    margin-top: 2px;
+    font-size: 0.76rem;
+    opacity: 0.9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header.minimal .multi-summary {
+    color: var(--secondary-text-color);
+    opacity: 1;
+  }
+
+  .stops-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .stop-section + .stop-section {
+    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.16));
+  }
+
+  .stop-row-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    padding-right: 10px;
+    transition: background-color 120ms ease;
+  }
+
+  .stop-section.expanded .stop-row-header {
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.04));
+  }
+
+  .stop-row-header:hover {
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+  }
+
+  .stop-toggle {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 11px 4px 11px 14px;
+    cursor: pointer;
+  }
+
+  .stops-list.compact .stop-toggle {
+    padding: 8px 4px 8px 12px;
+    gap: 4px;
+  }
+
+  .stop-toggle:disabled {
+    cursor: default;
+  }
+
+  .stop-toggle:focus-visible {
+    outline: 2px solid var(--titsa-green);
+    outline-offset: -2px;
+  }
+
+  .stop-toggle-main {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    width: 100%;
+    min-height: 22px;
+  }
+
+  .stop-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--divider-color, rgba(127, 127, 127, 0.35));
+    transition:
+      background-color 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .stop-status-dot.live {
+    background: var(--titsa-green);
+    box-shadow: 0 0 0 3px var(--titsa-green-tint);
+  }
+
+  .stop-status-dot.warning {
+    background: #d97706;
+  }
+
+  .stop-row-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .stop-row-title {
+    font-size: 0.93rem;
+    font-weight: 600;
+    color: var(--primary-text-color);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .stops-list.compact .stop-row-title {
+    font-size: 0.88rem;
+  }
+
+  .stop-row-code {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 0.71rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+
+  .stop-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--secondary-text-color);
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .stop-status-chip.action {
+    background: var(--titsa-green-tint);
+    color: var(--titsa-urgent-fg);
+  }
+
+  .stop-status-chip.warning {
+    background: rgba(245, 158, 11, 0.15);
+    color: #b45309;
+  }
+
+  ha-card.dark .stop-status-chip.warning {
+    color: #fbbf24;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    ha-card:not(.light) .stop-status-chip.warning {
+      color: #fbbf24;
+    }
+  }
+
+  .stop-status-chip ha-icon {
+    --mdc-icon-size: 13px;
+  }
+
+  .stop-chevron {
+    --mdc-icon-size: 18px;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--secondary-text-color);
+    opacity: 0.65;
+    flex-shrink: 0;
+    transition:
+      transform 160ms ease,
+      opacity 120ms ease;
+  }
+
+  .stop-chevron.open {
+    transform: rotate(180deg);
+    opacity: 0.95;
+  }
+
+  .stop-refresh-btn {
+    appearance: none;
+    border: none;
+    width: 32px;
+    height: 32px;
+    margin-top: 6px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      transform 150ms ease;
+  }
+
+  .stops-list.compact .stop-refresh-btn {
+    margin-top: 3px;
+  }
+
+  .stop-refresh-btn:hover {
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.16));
+    color: var(--primary-text-color);
+  }
+
+  .stop-refresh-btn:active {
+    transform: scale(0.92);
+  }
+
+  .stop-refresh-btn:focus-visible {
+    outline: 2px solid var(--titsa-green);
+    outline-offset: 2px;
+  }
+
+  .stop-refresh-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .stop-refresh-btn ha-icon {
+    --mdc-icon-size: 18px;
+  }
+
+  .stop-refresh-btn.spinning ha-icon {
+    animation: titsa-spin 0.8s linear infinite;
+  }
+
+  /* ── Compact peek pills strip (folded stop with live/valid arrivals) ── */
+  .peek-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding-left: 17px;
+  }
+
+  .peek-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px 2px 3px;
+    border-radius: 7px;
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
+    font-size: 0.71rem;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .peek-line {
+    min-width: 22px;
+    padding: 1px 4px;
+    border-radius: 5px;
+    background: var(--titsa-green);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .peek-line.night {
+    background: var(--titsa-night);
+  }
+
+  .peek-eta {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+  }
+
+  .peek-eta.now,
+  .peek-eta.imminent {
+    color: var(--titsa-urgent-fg);
+  }
+
+  .peek-more {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 7px;
+    background: var(--titsa-green-tint);
+    color: var(--titsa-urgent-fg);
+    font-size: 0.7rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .peek-empty {
+    font-size: 0.76rem;
+    color: var(--secondary-text-color);
+  }
+
+  /* ── Expanded stop panel inside multi-stop card ── */
+  .stop-panel {
+    border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.12));
+  }
+
+  .state-box.stop-empty {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .state-box.stop-empty > ha-icon {
+    --mdc-icon-size: 20px;
+    margin-bottom: 0;
+  }
+
+  .state-box.stop-empty .state-title {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--secondary-text-color);
+  }
 `;

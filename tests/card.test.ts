@@ -595,6 +595,504 @@ describe("ha-titsa-card", () => {
     expect(hassB.callService).toHaveBeenCalledTimes(1);
   });
 
+  it("renders multi-stop Smart Accordion: paused stops folded, tap queries single stop and auto-expands, auto-collapses on expiry", async () => {
+    const nowIso = new Date(Date.now()).toISOString();
+    const in4Min = new Date(Date.now() + 4 * 60_000).toISOString();
+    const in19Min = new Date(Date.now() + 19 * 60_000).toISOString();
+
+    const makeMultiHass = (overrides: {
+      stop1Attrs?: Record<string, unknown>;
+      stop2Attrs?: Record<string, unknown>;
+      stop3Attrs?: Record<string, unknown>;
+      callService?: HomeAssistant["callService"];
+    } = {}): HomeAssistant => ({
+      language: "es",
+      locale: { language: "es" },
+      callService: overrides.callService ?? vi.fn().mockResolvedValue(undefined),
+      entities: {
+        "sensor.tres_de_mayo_9386_proxima_guagua": {
+          entity_id: "sensor.tres_de_mayo_9386_proxima_guagua",
+          device_id: "d1",
+        },
+        "button.tres_de_mayo_9386_actualizar": {
+          entity_id: "button.tres_de_mayo_9386_actualizar",
+          device_id: "d1",
+        },
+        "sensor.la_salle_9145_proxima_guagua": {
+          entity_id: "sensor.la_salle_9145_proxima_guagua",
+          device_id: "d2",
+        },
+        "button.la_salle_9145_actualizar": {
+          entity_id: "button.la_salle_9145_actualizar",
+          device_id: "d2",
+        },
+        "sensor.plaza_militar_2_9486_proxima_guagua": {
+          entity_id: "sensor.plaza_militar_2_9486_proxima_guagua",
+          device_id: "d3",
+        },
+        "button.plaza_militar_2_9486_actualizar": {
+          entity_id: "button.plaza_militar_2_9486_actualizar",
+          device_id: "d3",
+        },
+      },
+      states: {
+        "sensor.tres_de_mayo_9386_proxima_guagua": {
+          entity_id: "sensor.tres_de_mayo_9386_proxima_guagua",
+          state: "unknown",
+          attributes: {
+            stop_id: "9386",
+            stop_name: "Tres de Mayo",
+            arrivals: [],
+            polling_paused: true,
+            manual_snapshot: false,
+            last_estimation: null,
+            ...overrides.stop1Attrs,
+          },
+        },
+        "button.tres_de_mayo_9386_actualizar": {
+          entity_id: "button.tres_de_mayo_9386_actualizar",
+          state: "unknown",
+          attributes: {},
+        },
+        "sensor.la_salle_9145_proxima_guagua": {
+          entity_id: "sensor.la_salle_9145_proxima_guagua",
+          state: "unknown",
+          attributes: {
+            stop_id: "9145",
+            stop_name: "La Salle",
+            arrivals: [],
+            polling_paused: true,
+            manual_snapshot: false,
+            last_estimation: null,
+            ...overrides.stop2Attrs,
+          },
+        },
+        "button.la_salle_9145_actualizar": {
+          entity_id: "button.la_salle_9145_actualizar",
+          state: "unknown",
+          attributes: {},
+        },
+        "sensor.plaza_militar_2_9486_proxima_guagua": {
+          entity_id: "sensor.plaza_militar_2_9486_proxima_guagua",
+          state: nowIso,
+          attributes: {
+            stop_id: "9486",
+            stop_name: "Plaza Militar 2 (014)",
+            arrivals: [
+              {
+                line: "14",
+                destination: "INTERCAMBIADOR LAGUNA",
+                minutes: 0,
+                estimated_arrival: nowIso,
+              },
+              {
+                line: "26",
+                destination: "INTERCAMBIADOR LAGUNA",
+                minutes: 19,
+                estimated_arrival: in19Min,
+              },
+            ],
+            polling_paused: true,
+            manual_snapshot: true,
+            last_estimation: nowIso,
+            ...overrides.stop3Attrs,
+          },
+        },
+        "button.plaza_militar_2_9486_actualizar": {
+          entity_id: "button.plaza_militar_2_9486_actualizar",
+          state: "unknown",
+          attributes: {},
+        },
+      },
+    });
+
+    const callService = vi.fn().mockResolvedValue(undefined);
+    const card = document.createElement("ha-titsa-card") as HaTitsaCard;
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      style: "minimal",
+      entities: [
+        "sensor.tres_de_mayo_9386_proxima_guagua",
+        "sensor.la_salle_9145_proxima_guagua",
+        "sensor.plaza_militar_2_9486_proxima_guagua",
+      ],
+    });
+    card.hass = makeMultiHass({ callService });
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const root = card.shadowRoot!;
+    const assertNoNestedInteractive = () => {
+      const selector = 'a, button, [role="button"], [tabindex="0"]';
+      for (const el of root.querySelectorAll(selector)) {
+        let parent = el.parentElement;
+        while (parent) {
+          expect(parent.matches(selector)).toBe(false);
+          parent = parent.parentElement;
+        }
+      }
+    };
+    assertNoNestedInteractive();
+
+    // Minimal style without title hides global header for maximum vertical efficiency
+    expect(root.querySelector(".header")).toBeNull();
+
+    const sections = root.querySelectorAll(".stop-section");
+    expect(sections).toHaveLength(3);
+
+    // Order is fixed; stops 0 & 1 are paused/folded, stop 2 (active manual snapshot) is open
+    expect(sections[0].querySelector(".stop-row-title")?.textContent).toBe("Tres de Mayo");
+    expect(sections[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(sections[0].querySelector(".stop-panel")).toBeNull();
+    expect(sections[0].querySelector(".stop-status-chip")?.textContent).toContain("Consultar");
+
+    expect(sections[1].querySelector(".stop-row-title")?.textContent).toBe("La Salle");
+    expect(sections[1].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("false");
+
+    expect(sections[2].querySelector(".stop-row-title")?.textContent).toBe("Plaza Militar 2 (014)");
+    expect(sections[2].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(sections[2].querySelectorAll("a.arrival-link")).toHaveLength(2);
+
+    // Tapping paused stop 0 triggers button.press ONLY for stop 0
+    (sections[0].querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(callService).toHaveBeenCalledTimes(1);
+    expect(callService).toHaveBeenCalledWith("button", "press", undefined, {
+      entity_id: "button.tres_de_mayo_9386_actualizar",
+    });
+
+    // Backend pushes manual snapshot for stop 0 -> stop 0 auto-expands alongside stop 2 (accordion: false)
+    card.hass = makeMultiHass({
+      callService,
+      stop1Attrs: {
+        polling_paused: true,
+        manual_snapshot: true,
+        last_estimation: nowIso,
+        arrivals: [
+          {
+            line: "232",
+            destination: "EL CARDONAL - LA GALLEGA",
+            minutes: 4,
+            estimated_arrival: in4Min,
+          },
+          {
+            line: "15",
+            destination: "INTERCAMBIADOR LAGUNA",
+            minutes: 4,
+            estimated_arrival: in4Min,
+          },
+        ],
+      },
+    });
+    await card.updateComplete;
+    assertNoNestedInteractive();
+
+    const updatedSections = root.querySelectorAll(".stop-section");
+    expect(updatedSections[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    expect(updatedSections[0].querySelectorAll("a.arrival-link")).toHaveLength(2);
+    expect(updatedSections[2].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+
+    // Clicking an arrival row inside expanded stop 0 MUST NOT trigger refresh
+    (updatedSections[0].querySelector("a.arrival-link") as HTMLAnchorElement).click();
+    expect(callService).toHaveBeenCalledTimes(1);
+
+    // After 3-minute TTL expires (manual_snapshot: false, arrivals: []), stop 0 auto-collapses!
+    card.hass = makeMultiHass({
+      callService,
+      stop1Attrs: {
+        polling_paused: true,
+        manual_snapshot: false,
+        last_estimation: nowIso,
+        arrivals: [],
+      },
+    });
+    await card.updateComplete;
+    expect(root.querySelectorAll(".stop-section")[0].querySelector(".stop-panel")).toBeNull();
+    expect(
+      root.querySelectorAll(".stop-section")[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    // In marquesina style, global header is always shown with live summary
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      style: "marquesina",
+      entities: [
+        "sensor.tres_de_mayo_9386_proxima_guagua",
+        "sensor.la_salle_9145_proxima_guagua",
+        "sensor.plaza_militar_2_9486_proxima_guagua",
+      ],
+    });
+    await card.updateComplete;
+    expect(root.querySelector(".header.marquesina")).not.toBeNull();
+    expect(root.querySelector(".multi-summary")?.textContent).toBe("1 activa · 2 en pausa");
+  });
+
+  it("shows compact peek pills strip for 4+ simultaneous buses when folded, preserves manual fold across polls, and supports accordion + auto_expand_active + per-stop overrides", async () => {
+    const nowIso = new Date(Date.now()).toISOString();
+    const in4Min = new Date(Date.now() + 4 * 60_000).toISOString();
+    const in5Min = new Date(Date.now() + 5 * 60_000).toISOString();
+    const in14Min = new Date(Date.now() + 14 * 60_000).toISOString();
+    const in25Min = new Date(Date.now() + 25 * 60_000).toISOString();
+
+    const makeActiveMultiHass = (
+      callService = vi.fn().mockResolvedValue(undefined),
+      stop1Extra: Record<string, unknown> = {},
+    ): HomeAssistant => ({
+      language: "es",
+      locale: { language: "es" },
+      callService,
+      entities: {
+        "sensor.tres_de_mayo_9386_proxima_guagua": {
+          entity_id: "sensor.tres_de_mayo_9386_proxima_guagua",
+          device_id: "d1",
+        },
+        "button.tres_de_mayo_9386_actualizar": {
+          entity_id: "button.tres_de_mayo_9386_actualizar",
+          device_id: "d1",
+        },
+        "sensor.la_salle_9145_proxima_guagua": {
+          entity_id: "sensor.la_salle_9145_proxima_guagua",
+          device_id: "d2",
+        },
+        "button.la_salle_9145_actualizar": {
+          entity_id: "button.la_salle_9145_actualizar",
+          device_id: "d2",
+        },
+      },
+      states: {
+        "sensor.tres_de_mayo_9386_proxima_guagua": {
+          entity_id: "sensor.tres_de_mayo_9386_proxima_guagua",
+          state: nowIso,
+          attributes: {
+            stop_id: "9386",
+            stop_name: "Tres de Mayo",
+            polling_paused: false,
+            manual_snapshot: false,
+            last_estimation: nowIso,
+            arrivals: [
+              { line: "232", destination: "EL CARDONAL", minutes: 4, estimated_arrival: in4Min },
+              { line: "15", destination: "LAGUNA", minutes: 4, estimated_arrival: in4Min },
+              { line: "975", destination: "LA GALLEGA", minutes: 5, estimated_arrival: in5Min },
+              { line: "934", destination: "STA. CRUZ", minutes: 5, estimated_arrival: in5Min },
+              { line: "233", destination: "FINCA ESPAÑA", minutes: 14, estimated_arrival: in14Min },
+              { line: "921", destination: "INTERCAMBIADOR", minutes: 25, estimated_arrival: in25Min },
+            ],
+            ...stop1Extra,
+          },
+        },
+        "button.tres_de_mayo_9386_actualizar": {
+          entity_id: "button.tres_de_mayo_9386_actualizar",
+          state: "unknown",
+          attributes: {},
+        },
+        "sensor.la_salle_9145_proxima_guagua": {
+          entity_id: "sensor.la_salle_9145_proxima_guagua",
+          state: nowIso,
+          attributes: {
+            stop_id: "9145",
+            stop_name: "La Salle",
+            polling_paused: false,
+            manual_snapshot: false,
+            last_estimation: nowIso,
+            arrivals: [
+              { line: "15", destination: "LAGUNA", minutes: 0, estimated_arrival: nowIso },
+              { line: "905", destination: "MUELLE NORTE", minutes: 14, estimated_arrival: in14Min },
+            ],
+          },
+        },
+        "button.la_salle_9145_actualizar": {
+          entity_id: "button.la_salle_9145_actualizar",
+          state: "unknown",
+          attributes: {},
+        },
+      },
+    });
+
+    const callService = vi.fn().mockResolvedValue(undefined);
+    const card = document.createElement("ha-titsa-card") as HaTitsaCard;
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      auto_expand_active: false,
+      accordion: true,
+      entities: [
+        "sensor.tres_de_mayo_9386_proxima_guagua",
+        {
+          entity: "sensor.la_salle_9145_proxima_guagua",
+          title: "Parada La Salle (Solo 15)",
+          lines: ["15"],
+        },
+      ],
+    });
+    card.hass = makeActiveMultiHass(callService);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const root = card.shadowRoot!;
+    const sections = root.querySelectorAll(".stop-section");
+
+    // auto_expand_active: false -> both start folded with compact peek pills strip
+    expect(sections[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    const peekChips = sections[0].querySelectorAll(".peek-chip");
+    expect(peekChips).toHaveLength(4);
+    expect(peekChips[0].textContent).toContain("232");
+    expect(peekChips[0].textContent).toContain("4 min");
+    expect(peekChips[2].querySelector(".peek-line.night")?.textContent).toBe("975");
+    expect(sections[0].querySelector(".peek-more")?.textContent).toBe("+2");
+
+    // Per-stop override on stop 1: custom title + line filter ["15"] -> only 1 peek chip
+    expect(sections[1].querySelector(".stop-row-title")?.textContent).toBe(
+      "Parada La Salle (Solo 15)",
+    );
+    expect(sections[1].querySelectorAll(".peek-chip")).toHaveLength(1);
+    expect(sections[1].querySelector(".peek-eta.now")?.textContent).toBe("Ahora");
+
+    // Opening stop 0 expands locally without calling button.press
+    (sections[0].querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+    expect(sections[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(sections[0].querySelector(".peek-strip")).toBeNull();
+
+    // accordion: true -> opening stop 1 automatically folds stop 0!
+    (sections[1].querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+    expect(sections[0].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(sections[1].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Folding stop 1 locally stays folded even across subsequent 120s live hass updates
+    (sections[1].querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(sections[1].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    card.hass = makeActiveMultiHass(callService);
+    await card.updateComplete;
+    expect(root.querySelectorAll(".stop-section")[1].querySelector(".stop-toggle")?.getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+
+    // Explicit per-stop refresh button refreshes ONLY stop 0 and surfaces per-stop cooldown error cleanly
+    const cooldownErr = {
+      code: "home_assistant_error",
+      message: "Please wait 20 seconds before refreshing this stop again.",
+      translation_domain: "titsa",
+      translation_key: "refresh_cooldown",
+      translation_placeholders: { seconds: "20" },
+    };
+    const failingCallService = vi.fn().mockRejectedValue(cooldownErr);
+    card.hass = makeActiveMultiHass(failingCallService);
+    await card.updateComplete;
+
+    (root.querySelectorAll(".stop-section")[0].querySelector(".stop-refresh-btn") as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 10));
+    await card.updateComplete;
+
+    expect(failingCallService).toHaveBeenCalledWith("button", "press", undefined, {
+      entity_id: "button.tres_de_mayo_9386_actualizar",
+    });
+    expect(root.querySelectorAll(".stop-section")[0].querySelector(".notice")?.textContent).toContain(
+      "Espera 20 segundos",
+    );
+    expect(root.querySelectorAll(".stop-section")[1].querySelector(".notice")).toBeNull();
+  });
+
+  it("supports single-stop compact paused mode (collapse_when_paused: true)", async () => {
+    const hass = createHass({ arrivals: [], polling_paused: true, manual_snapshot: false });
+    const card = document.createElement("ha-titsa-card") as HaTitsaCard;
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      entity: "sensor.tres_de_mayo_9386_proxima_guagua",
+      style: "minimal",
+      collapse_when_paused: true,
+    });
+    card.hass = hass;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const root = card.shadowRoot!;
+    expect(root.querySelector(".header.minimal.compact-paused")).not.toBeNull();
+    expect(root.querySelector(".state-box")).toBeNull();
+    expect(root.querySelector(".paused-hint")?.textContent).toContain("En pausa");
+    expect(card.getCardSize()).toBe(1);
+
+    // Tapping compact paused card triggers refresh once
+    (root.querySelector(".stop-title") as HTMLElement).click();
+    expect(hass.callService).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports multi-stop selection in HaTitsaCardEditor while preserving per-stop YAML overrides", async () => {
+    const hass = createHass();
+    hass.states["sensor.la_salle_9145_proxima_guagua"] = {
+      entity_id: "sensor.la_salle_9145_proxima_guagua",
+      state: "unknown",
+      attributes: { stop_id: "9145", stop_name: "La Salle", arrivals: [] },
+    };
+
+    const editor = document.createElement("ha-titsa-card-editor") as HaTitsaCardEditor;
+    editor.hass = hass;
+    editor.setConfig({
+      type: "custom:ha-titsa-card",
+      entities: [
+        "sensor.tres_de_mayo_9386_proxima_guagua",
+        {
+          entity: "sensor.la_salle_9145_proxima_guagua",
+          title: "La Salle Custom",
+          lines: ["905"],
+        },
+      ],
+    });
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+
+    const form = editor.shadowRoot!.querySelector("ha-form")! as HTMLElement & {
+      data: Record<string, unknown>;
+      schema: Array<{ name: string; selector: Record<string, unknown> }>;
+    };
+
+    expect(form.data.entities).toEqual([
+      "sensor.tres_de_mayo_9386_proxima_guagua",
+      "sensor.la_salle_9145_proxima_guagua",
+    ]);
+    expect(form.schema.some((s) => s.name === "accordion")).toBe(true);
+    expect(form.schema.some((s) => s.name === "auto_expand_active")).toBe(true);
+    expect(form.schema.some((s) => s.name === "collapse_when_paused")).toBe(false);
+
+    const emitted: TitsaCardConfig[] = [];
+    editor.addEventListener("config-changed", (ev: Event) => {
+      emitted.push((ev as CustomEvent<{ config: TitsaCardConfig }>).detail.config);
+    });
+
+    form.dispatchEvent(
+      new CustomEvent("value-changed", {
+        detail: {
+          value: {
+            entities: [
+              "sensor.tres_de_mayo_9386_proxima_guagua",
+              "sensor.la_salle_9145_proxima_guagua",
+            ],
+            compact: true,
+            accordion: true,
+          },
+        },
+      }),
+    );
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].entity).toBeUndefined();
+    expect(emitted[0].accordion).toBe(true);
+    expect(emitted[0].entities).toEqual([
+      "sensor.tres_de_mayo_9386_proxima_guagua",
+      {
+        entity: "sensor.la_salle_9145_proxima_guagua",
+        title: "La Salle Custom",
+        lines: ["905"],
+      },
+    ]);
+  });
+
   it("includes open_line_url: true in getStubConfig and keeps package.json, hacs.json, and CARD_VERSION in sync", async () => {
     const { CARD_VERSION, HaTitsaCard: CardClass } = await import("../src/index");
     const pkg = (await import("../package.json", { with: { type: "json" } })).default;

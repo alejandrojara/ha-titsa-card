@@ -93,9 +93,20 @@ export interface TitsaSensorAttributes {
 
 export type TitsaCardStyle = "marquesina" | "minimal";
 
+export interface TitsaStopEntryConfig {
+  entity: string;
+  title?: string;
+  lines?: string[];
+  max_arrivals?: number;
+  refresh_entity?: string;
+}
+
+export type TitsaStopConfigInput = string | TitsaStopEntryConfig;
+
 export interface TitsaCardConfig {
   type: string;
-  entity: string;
+  entity?: string;
+  entities?: TitsaStopConfigInput[];
   refresh_entity?: string;
   title?: string;
   style?: TitsaCardStyle;
@@ -106,6 +117,9 @@ export interface TitsaCardConfig {
   show_footer?: boolean;
   tap_to_refresh?: boolean;
   open_line_url?: boolean;
+  accordion?: boolean;
+  auto_expand_active?: boolean;
+  collapse_when_paused?: boolean;
   lines?: string[];
 }
 
