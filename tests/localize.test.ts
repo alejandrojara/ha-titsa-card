@@ -134,5 +134,11 @@ describe("localization", () => {
     expect(localize(hassEn, "editor_auto_expand_active")).toContain("active polling");
     expect(localize(hassEs, "editor_collapse_when_paused")).toContain("en pausa");
     expect(localize(hassEn, "editor_collapse_when_paused")).toContain("paused");
+    expect(localize(hassEs, "manual_countdown_tooltip")).toContain("replegará");
+    expect(localize(hassEn, "manual_countdown_tooltip")).toContain("Auto-collapses");
+    expect(localize(hassEs, "editor_stop_order")).toBe("Orden de paradas");
+    expect(localize(hassEn, "editor_stop_order")).toBe("Stop order");
+    expect(localize(hassEs, "editor_move_up", { stop: "La Salle" })).toBe("Subir La Salle");
+    expect(localize(hassEn, "editor_move_down", { stop: "La Salle" })).toBe("Move La Salle down");
   });
 });

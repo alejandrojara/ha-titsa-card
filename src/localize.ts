@@ -22,6 +22,7 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     entity_missing_subtitle: "Selecciona un sensor de parada de TITSA en el editor.",
     updated_at: "Actualizado",
     manual_badge: "Manual",
+    manual_countdown_tooltip: "Consulta manual · Se replegará automáticamente al finalizar",
     show_more: "Ver {count} más",
     show_less: "Ver menos",
     no_refresh_button: "Botón de actualización no encontrado",
@@ -66,6 +67,10 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     editor_collapse_when_paused: "Compactar tarjeta cuando el sondeo está en pausa",
     editor_refresh_entity: "Botón de actualización (detección automática)",
     editor_lines: "Filtrar líneas en esta tarjeta (opcional)",
+    editor_stop_order: "Orden de paradas",
+    editor_stop_order_hint: "Arrastra para reordenar",
+    editor_move_up: "Subir {stop}",
+    editor_move_down: "Bajar {stop}",
   },
   en: {
     card_name: "TITSA Bus Stop Card",
@@ -86,6 +91,7 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     entity_missing_subtitle: "Select a TITSA stop sensor in the card editor.",
     updated_at: "Updated",
     manual_badge: "Manual",
+    manual_countdown_tooltip: "Manual check · Auto-collapses when expired",
     show_more: "Show {count} more",
     show_less: "Show less",
     no_refresh_button: "Refresh button entity not found",
@@ -130,6 +136,10 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     editor_collapse_when_paused: "Compact card when polling is paused",
     editor_refresh_entity: "Refresh button override (auto-detected)",
     editor_lines: "Filter lines on this card (optional)",
+    editor_stop_order: "Stop order",
+    editor_stop_order_hint: "Drag to reorder",
+    editor_move_up: "Move {stop} up",
+    editor_move_down: "Move {stop} down",
   },
 };
 

@@ -87,6 +87,7 @@ export interface TitsaSensorAttributes {
   last_estimation?: string | null;
   polling_paused?: boolean;
   manual_snapshot?: boolean;
+  manual_snapshot_expires_at?: string | null;
   schedule_entity?: string | null;
   friendly_name?: string;
 }

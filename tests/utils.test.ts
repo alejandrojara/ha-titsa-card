@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HomeAssistant, TitsaArrival } from "../src/types";
 import {
+  MANUAL_SNAPSHOT_TTL_MS,
   TITSA_LINES_INDEX_URL,
   buildTitsaLineUrl,
   computeLiveMinutes,
+  computeManualSnapshotCountdown,
   extractArrivalsFromEntity,
   findDefaultTitsaSensor,
   findRefreshButtonEntity,
   findRefreshButtonForEntity,
+  formatCountdown,
   formatDestination,
   getAvailableLinesForEntities,
   isArrivalExpired,
@@ -298,5 +301,110 @@ describe("utils", () => {
         "sensor.stop_b_proxima_guagua",
       ]),
     ).toEqual(["14", "15", "26", "232"]);
+  });
+
+  it("computes manual snapshot countdown (priority: expires_at -> last_updated/local -> last_estimation) and protects against estimation clock lag", () => {
+    expect(formatCountdown(180_000)).toBe("3:00");
+    expect(formatCountdown(125_000)).toBe("2:05");
+    expect(formatCountdown(29_100)).toBe("0:30");
+    expect(formatCountdown(0)).toBe("0:00");
+    expect(formatCountdown(-2_000)).toBe("0:00");
+
+    const nowMs = Date.parse("2026-11-28T17:10:00Z");
+
+    // Non-manual or non-paused -> null
+    expect(
+      computeManualSnapshotCountdown(
+        undefined,
+        { polling_paused: false, manual_snapshot: false },
+        nowMs,
+      ),
+    ).toBeNull();
+
+    // Priority 1: explicit backend manual_snapshot_expires_at
+    const fromExplicit = computeManualSnapshotCountdown(
+      {
+        entity_id: "sensor.x",
+        state: "2026-11-28T17:12:00Z",
+        attributes: {},
+        last_updated: "2026-11-28T17:09:50Z",
+      },
+      {
+        polling_paused: true,
+        manual_snapshot: true,
+        manual_snapshot_expires_at: "2026-11-28T17:11:30Z",
+      },
+      nowMs,
+    );
+    expect(fromExplicit).toMatchObject({
+      remainingMs: 90_000,
+      remainingSeconds: 90,
+      totalMs: MANUAL_SNAPSHOT_TTL_MS,
+      ratio: 0.5,
+      formatted: "1:30",
+    });
+
+    // Priority 2: entityObj.last_updated + 180s (and newer local refresh overrides stale last_updated)
+    const fromUpdated = computeManualSnapshotCountdown(
+      {
+        entity_id: "sensor.x",
+        state: "2026-11-28T17:12:00Z",
+        attributes: {},
+        last_updated: "2026-11-28T17:09:00Z",
+      },
+      {
+        polling_paused: true,
+        manual_snapshot: true,
+        last_estimation: "2026-11-28T17:08:00Z",
+      },
+      nowMs,
+    );
+    expect(fromUpdated?.formatted).toBe("2:00");
+
+    const fromLocalRefresh = computeManualSnapshotCountdown(
+      {
+        entity_id: "sensor.x",
+        state: "2026-11-28T17:12:00Z",
+        attributes: {},
+        last_updated: "2026-11-28T17:09:00Z",
+      },
+      {
+        polling_paused: true,
+        manual_snapshot: true,
+      },
+      nowMs,
+      Date.parse("2026-11-28T17:09:40Z"),
+    );
+    expect(fromLocalRefresh?.formatted).toBe("2:40");
+
+    // Priority 3: last_estimation fallback
+    const fromEstimation = computeManualSnapshotCountdown(
+      undefined,
+      {
+        polling_paused: true,
+        manual_snapshot: true,
+        last_estimation: "2026-11-28T17:07:20Z",
+      },
+      nowMs,
+    );
+    expect(fromEstimation?.formatted).toBe("0:20");
+
+    // isPausedSnapshotStale does not falsely expire when last_updated is fresh even if TITSA's estimation lags
+    expect(
+      isPausedSnapshotStale(
+        "2026-11-28T17:05:00Z",
+        nowMs,
+        4 * 60_000,
+        "2026-11-28T17:09:30Z",
+      ),
+    ).toBe(false);
+    expect(
+      isPausedSnapshotStale(
+        "2026-11-28T17:05:00Z",
+        nowMs,
+        4 * 60_000,
+        "2026-11-28T17:05:10Z",
+      ),
+    ).toBe(true);
   });
 });

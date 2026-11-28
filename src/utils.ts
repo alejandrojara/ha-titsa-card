@@ -162,19 +162,110 @@ export function isArrivalExpired(
   return (targetMs - nowMs) / 1000 < -graceSeconds;
 }
 
+export const MANUAL_SNAPSHOT_TTL_MS = 180_000;
+
+export interface ManualSnapshotCountdown {
+  remainingMs: number;
+  remainingSeconds: number;
+  totalMs: number;
+  ratio: number;
+  formatted: string;
+}
+
+/** Format remaining milliseconds as M:SS (clamped >= 0, ceiling to nearest second). */
+export function formatCountdown(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+/**
+ * Compute remaining validity countdown for a paused manual snapshot (ha-titsa TTL is 180 s).
+ * Priority:
+ * 1. Explicit `attrs.manual_snapshot_expires_at` (if exposed by backend)
+ * 2. Freshest of `entityObj.last_updated` and local refresh timestamp + 180 s
+ * 3. `attrs.last_estimation` + 180 s fallback
+ */
+export function computeManualSnapshotCountdown(
+  entityObj: HassEntity | undefined,
+  attrs: TitsaSensorAttributes,
+  nowMs: number = Date.now(),
+  localRefreshedAtMs?: number,
+  ttlMs: number = MANUAL_SNAPSHOT_TTL_MS,
+): ManualSnapshotCountdown | null {
+  if (!attrs.polling_paused || !attrs.manual_snapshot) {
+    return null;
+  }
+
+  let expiresAtMs: number | null = null;
+
+  if (typeof attrs.manual_snapshot_expires_at === "string" && attrs.manual_snapshot_expires_at) {
+    const parsed = Date.parse(attrs.manual_snapshot_expires_at);
+    if (!Number.isNaN(parsed)) {
+      expiresAtMs = parsed;
+    }
+  }
+
+  if (expiresAtMs === null) {
+    const lastUpdatedMs = entityObj?.last_updated ? Date.parse(entityObj.last_updated) : Number.NaN;
+    const validLastUpdated = !Number.isNaN(lastUpdatedMs) ? lastUpdatedMs : null;
+    const validLocal =
+      typeof localRefreshedAtMs === "number" &&
+      !Number.isNaN(localRefreshedAtMs) &&
+      nowMs - localRefreshedAtMs <= ttlMs + 60_000
+        ? localRefreshedAtMs
+        : null;
+
+    if (validLastUpdated !== null || validLocal !== null) {
+      const startMs = Math.max(validLastUpdated ?? 0, validLocal ?? 0);
+      expiresAtMs = startMs + ttlMs;
+    }
+  }
+
+  if (expiresAtMs === null && attrs.last_estimation) {
+    const estMs = Date.parse(attrs.last_estimation);
+    if (!Number.isNaN(estMs)) {
+      expiresAtMs = estMs + ttlMs;
+    }
+  }
+
+  if (expiresAtMs === null) {
+    return null;
+  }
+
+  const remainingMs = Math.max(0, Math.min(ttlMs, expiresAtMs - nowMs));
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  const ratio = ttlMs > 0 ? Math.max(0, Math.min(1, remainingMs / ttlMs)) : 0;
+
+  return {
+    remainingMs,
+    remainingSeconds,
+    totalMs: ttlMs,
+    ratio,
+    formatted: formatCountdown(remainingMs),
+  };
+}
+
 /**
  * Defense-in-depth freshness check for paused manual snapshots (backend TTL is 180 s;
  * allow 240 s here to account for TITSA estimation clock lag / device clock skew).
+ * Uses the freshest of `lastUpdated` (HA state update time) and `lastEstimation` when available
+ * so a freshly fetched snapshot is not misclassified as stale when TITSA's estimation clock lags.
  */
 export function isPausedSnapshotStale(
   lastEstimation: string | null | undefined,
   nowMs: number = Date.now(),
   maxAgeMs: number = 4 * 60_000,
+  lastUpdated?: string | null,
 ): boolean {
-  if (!lastEstimation) return false;
-  const estMs = Date.parse(lastEstimation);
-  if (Number.isNaN(estMs)) return false;
-  return nowMs - estMs > maxAgeMs;
+  const estMs = lastEstimation ? Date.parse(lastEstimation) : Number.NaN;
+  const updMs = lastUpdated ? Date.parse(lastUpdated) : Number.NaN;
+  const hasEst = !Number.isNaN(estMs);
+  const hasUpd = !Number.isNaN(updMs);
+  if (!hasEst && !hasUpd) return false;
+  const freshestMs = hasEst && hasUpd ? Math.max(estMs, updMs) : hasUpd ? updMs : estMs;
+  return nowMs - freshestMs > maxAgeMs;
 }
 
 /** Format an ISO8601 timestamp as local HH:MM clock time. */

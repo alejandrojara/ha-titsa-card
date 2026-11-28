@@ -1093,6 +1093,260 @@ describe("ha-titsa-card", () => {
     ]);
   });
 
+  it("renders manual snapshot validity countdown badge, 2px progress bar, amber expiring state, and manages dynamic 1s timer", async () => {
+    const now = Date.now();
+    const oneMinAgoIso = new Date(now - 60_000).toISOString();
+    const in5MinIso = new Date(now + 5 * 60_000).toISOString();
+    const expiringUpdatedIso = new Date(now - 160_000).toISOString(); // 20s left
+
+    const makeHassWithCountdown = (stop2LastUpdated: string | null, stop2Manual = true): HomeAssistant => ({
+      language: "es",
+      locale: { language: "es" },
+      callService: vi.fn().mockResolvedValue(undefined),
+      entities: {},
+      states: {
+        "sensor.stop_a_proxima_guagua": {
+          entity_id: "sensor.stop_a_proxima_guagua",
+          state: "unknown",
+          attributes: {
+            stop_id: "9386",
+            stop_name: "Tres de Mayo",
+            polling_paused: true,
+            manual_snapshot: false,
+            arrivals: [],
+          },
+        },
+        "sensor.stop_b_proxima_guagua": {
+          entity_id: "sensor.stop_b_proxima_guagua",
+          state: stop2Manual ? in5MinIso : "unknown",
+          last_updated: stop2LastUpdated ?? undefined,
+          attributes: {
+            stop_id: "9486",
+            stop_name: "Plaza Militar 2",
+            polling_paused: true,
+            manual_snapshot: stop2Manual,
+            last_estimation: oneMinAgoIso,
+            arrivals: stop2Manual
+              ? [{ line: "14", destination: "LAGUNA", minutes: 5, estimated_arrival: in5MinIso }]
+              : [],
+          },
+        },
+      },
+    });
+
+    const card = document.createElement("ha-titsa-card") as HaTitsaCard;
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      entities: ["sensor.stop_a_proxima_guagua", "sensor.stop_b_proxima_guagua"],
+    });
+    card.hass = makeHassWithCountdown(oneMinAgoIso, true);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const root = card.shadowRoot!;
+    const stopB = root.querySelectorAll(".stop-section")[1];
+    expect(stopB.querySelector(".manual-tag")?.textContent).toMatch(/^Manual · 2:00|Manual · 1:59$/);
+    expect(stopB.querySelector(".manual-tag")?.classList.contains("expiring")).toBe(false);
+    expect(stopB.querySelector(".ttl-track > .ttl-bar")).not.toBeNull();
+    expect((card as unknown as { _countdownTimer?: number })._countdownTimer).toBeDefined();
+
+    // Fold stop B while still active -> compact countdown chip appears on the row header + ttl bar stays visible
+    (stopB.querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(stopB.querySelector(".stop-status-chip.manual")?.textContent?.trim()).toMatch(
+      /^(2:00|1:59)$/,
+    );
+    expect(stopB.querySelector(".ttl-bar")).not.toBeNull();
+
+    // Unfold and simulate <= 30s remaining -> switches to amber expiring accent
+    (stopB.querySelector(".stop-toggle") as HTMLButtonElement).click();
+    await card.updateComplete;
+    card.hass = makeHassWithCountdown(expiringUpdatedIso, true);
+    await card.updateComplete;
+    const stopBExpiring = root.querySelectorAll(".stop-section")[1];
+    expect(stopBExpiring.querySelector(".manual-tag.expiring")).not.toBeNull();
+    expect(stopBExpiring.querySelector(".ttl-bar.expiring")).not.toBeNull();
+
+    // Once manual snapshot expires -> auto-collapses, bar disappears, and 1s timer stops cleanly!
+    card.hass = makeHassWithCountdown(null, false);
+    await card.updateComplete;
+    expect(root.querySelector(".ttl-bar")).toBeNull();
+    expect((card as unknown as { _countdownTimer?: number })._countdownTimer).toBeUndefined();
+  });
+
+  it("skips re-rendering on unrelated HA entity updates and enforces accordion: true immediately when toggled", async () => {
+    const nowIso = new Date(Date.now()).toISOString();
+    const in4Min = new Date(Date.now() + 4 * 60_000).toISOString();
+
+    const stopAState = {
+      entity_id: "sensor.stop_a_proxima_guagua",
+      state: in4Min,
+      attributes: {
+        stop_id: "9386",
+        stop_name: "Tres de Mayo",
+        polling_paused: false,
+        manual_snapshot: false,
+        last_estimation: nowIso,
+        arrivals: [{ line: "15", destination: "LAGUNA", minutes: 4, estimated_arrival: in4Min }],
+      },
+    };
+    const stopBState = {
+      entity_id: "sensor.stop_b_proxima_guagua",
+      state: in4Min,
+      attributes: {
+        stop_id: "9145",
+        stop_name: "La Salle",
+        polling_paused: false,
+        manual_snapshot: false,
+        last_estimation: nowIso,
+        arrivals: [{ line: "905", destination: "MUELLE", minutes: 4, estimated_arrival: in4Min }],
+      },
+    };
+
+    const baseHass: HomeAssistant = {
+      language: "es",
+      locale: { language: "es" },
+      callService: vi.fn().mockResolvedValue(undefined),
+      states: {
+        "sensor.stop_a_proxima_guagua": stopAState,
+        "sensor.stop_b_proxima_guagua": stopBState,
+        "sensor.living_room_temperature": {
+          entity_id: "sensor.living_room_temperature",
+          state: "21.5",
+          attributes: {},
+        },
+      },
+    };
+
+    const card = document.createElement("ha-titsa-card") as HaTitsaCard;
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      accordion: false,
+      entities: ["sensor.stop_a_proxima_guagua", "sensor.stop_b_proxima_guagua"],
+    });
+    card.hass = baseHass;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    // Both active stops open when accordion: false
+    expect(card.shadowRoot!.querySelectorAll(".stop-section.expanded")).toHaveLength(2);
+
+    const renderSpy = vi.spyOn(
+      card as unknown as { render: () => unknown },
+      "render",
+    );
+
+    // Unrelated entity update MUST NOT trigger render
+    card.hass = {
+      ...baseHass,
+      states: {
+        ...baseHass.states,
+        "sensor.living_room_temperature": {
+          entity_id: "sensor.living_room_temperature",
+          state: "22.1",
+          attributes: {},
+        },
+      },
+    };
+    await card.updateComplete;
+    expect(renderSpy).not.toHaveBeenCalled();
+
+    // Toggling accordion: true immediately collapses down to a single expanded stop
+    card.setConfig({
+      type: "custom:ha-titsa-card",
+      accordion: true,
+      entities: ["sensor.stop_a_proxima_guagua", "sensor.stop_b_proxima_guagua"],
+    });
+    await card.updateComplete;
+    expect(card.shadowRoot!.querySelectorAll(".stop-section.expanded")).toHaveLength(1);
+  });
+
+  it("reorders multiple stops via drag-and-drop and up/down buttons in HaTitsaCardEditor while preserving YAML overrides", async () => {
+    const hass = createHass();
+    hass.states["sensor.la_salle_9145_proxima_guagua"] = {
+      entity_id: "sensor.la_salle_9145_proxima_guagua",
+      state: "unknown",
+      attributes: { stop_id: "9145", stop_name: "La Salle", arrivals: [] },
+    };
+    hass.states["sensor.plaza_militar_2_9486_proxima_guagua"] = {
+      entity_id: "sensor.plaza_militar_2_9486_proxima_guagua",
+      state: "unknown",
+      attributes: { stop_id: "9486", stop_name: "Plaza Militar 2", arrivals: [] },
+    };
+
+    const editor = document.createElement("ha-titsa-card-editor") as HaTitsaCardEditor;
+    editor.hass = hass;
+    editor.setConfig({
+      type: "custom:ha-titsa-card",
+      entities: [
+        "sensor.tres_de_mayo_9386_proxima_guagua",
+        {
+          entity: "sensor.la_salle_9145_proxima_guagua",
+          title: "La Salle Custom",
+          lines: ["905"],
+        },
+        "sensor.plaza_militar_2_9486_proxima_guagua",
+      ],
+    });
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+
+    const root = editor.shadowRoot!;
+    const form = root.querySelector("ha-form")! as HTMLElement & { schema: unknown };
+    const initialSchemaRef = form.schema;
+
+    // Schema stays memoized across unrelated hass updates
+    editor.hass = { ...hass };
+    await editor.updateComplete;
+    expect(form.schema).toBe(initialSchemaRef);
+
+    const items = root.querySelectorAll(".stop-order-item");
+    expect(items).toHaveLength(3);
+    expect(items[0].querySelector(".stop-order-label")?.textContent).toBe("Tres de Mayo");
+    expect(items[1].querySelector(".stop-order-label")?.textContent).toBe("La Salle Custom");
+    expect(items[2].querySelector(".stop-order-label")?.textContent).toBe("Plaza Militar 2");
+
+    const emitted: TitsaCardConfig[] = [];
+    editor.addEventListener("config-changed", (ev: Event) => {
+      emitted.push((ev as CustomEvent<{ config: TitsaCardConfig }>).detail.config);
+    });
+
+    // HTML5 Drag & Drop: drag item 2 (Plaza Militar 2) onto item 0 (Tres de Mayo)
+    items[2].dispatchEvent(new Event("dragstart", { bubbles: true }));
+    items[0].dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
+    items[0].dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    await editor.updateComplete;
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].entities).toEqual([
+      "sensor.plaza_militar_2_9486_proxima_guagua",
+      "sensor.tres_de_mayo_9386_proxima_guagua",
+      {
+        entity: "sensor.la_salle_9145_proxima_guagua",
+        title: "La Salle Custom",
+        lines: ["905"],
+      },
+    ]);
+
+    // Accessible Move Up button on index 2 (La Salle Custom) moves it to index 1
+    const updatedItems = root.querySelectorAll(".stop-order-item");
+    expect(updatedItems[0].querySelector(".stop-order-label")?.textContent).toBe("Plaza Militar 2");
+    const moveUpBtn = updatedItems[2].querySelectorAll<HTMLButtonElement>(".order-btn")[0];
+    moveUpBtn.click();
+    await editor.updateComplete;
+
+    expect(emitted).toHaveLength(2);
+    expect(emitted[1].entities).toEqual([
+      "sensor.plaza_militar_2_9486_proxima_guagua",
+      {
+        entity: "sensor.la_salle_9145_proxima_guagua",
+        title: "La Salle Custom",
+        lines: ["905"],
+      },
+      "sensor.tres_de_mayo_9386_proxima_guagua",
+    ]);
+  });
+
   it("includes open_line_url: true in getStubConfig and keeps package.json, hacs.json, and CARD_VERSION in sync", async () => {
     const { CARD_VERSION, HaTitsaCard: CardClass } = await import("../src/index");
     const pkg = (await import("../package.json", { with: { type: "json" } })).default;

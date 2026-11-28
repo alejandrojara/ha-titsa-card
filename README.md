@@ -31,9 +31,9 @@ Tarjeta personalizada **no oficial** de Lovelace para **Home Assistant** con dis
 * **Configuración 100 % visual (sin YAML):** editor gráfico nativo (`<ha-form>`) con selector filtrado automáticamente a sensores de la integración `titsa` (compatible tanto con el sensor agregado `Próxima guagua` como con sensores individuales `Línea X`).
 * **Cuenta atrás viva en local:** recalcula los minutos localmente cada 15 s a partir de `estimated_arrival` sin generar peticiones extra a `titsa.com`, y soporta tiempos aproximados (`>60 min`) y hora estimada opcional (`HH:MM`).
 * **Tarjeta multi-parada con Acordeón Inteligente y resumen *peek*:** agrupa varias paradas (`entities: [...]`) en una sola tarjeta (retrocompatible con `entity:` para 1 parada).
-  * **Fuera de sondeo / pausa:** cada parada ocupa una sola línea compacta (~52 px) con el chip `Consultar`. Al pulsarla, consulta bajo demanda **solo esa parada** (`button.press`), despliega sus líneas y **vuelve a plegarse automáticamente** cuando caduca la vigencia manual (3 min) si el sondeo automático está desactivado.
+  * **Fuera de sondeo / pausa:** cada parada ocupa una sola línea compacta (~52 px) con el chip `Consultar`. Al pulsarla, consulta bajo demanda **solo esa parada** (`button.press`), despliega sus líneas con **cuenta atrás de vigencia (`Manual · 2:45`) y micro-barra de progreso** (en ámbar en los últimos 30 s) y **vuelve a plegarse automáticamente** al vencer los 3 min si el sondeo automático está desactivado.
   * **Plegada con datos vigentes o sondeo activo:** muestra una mini-banda inferior de píldoras compactas (`[232 4 min] [15 4 min] [937 5 min] [934 5 min] [+3]`) para ver de golpe varias guaguas simultáneas sin recortar nombres largos de parada.
-  * **Flexible:** múltiples paradas abiertas a la vez por defecto (u opción `accordion: true` para modo exclusivo), auto-despliegue configurable en ventana activa (`auto_expand_active`), orden fijo sin saltos visuales y opción `collapse_when_paused` también para tarjetas individuales.
+  * **Flexible:** múltiples paradas abiertas a la vez por defecto (u opción `accordion: true` para modo exclusivo), auto-despliegue configurable en ventana activa (`auto_expand_active`), **reordenación por arrastrar y soltar en el editor visual** (más botones `↑`/`↓` para móvil/teclado) y opción `collapse_when_paused` también para tarjetas individuales.
 * **Interacción contextual (ficha de línea + refresco):**
   * Cuando se muestran llegadas, pulsar **toda la fila de una llegada** (marcada con un indicador sutil `›`) abre directamente la ficha oficial de esa línea en `titsa.com` en una nueva pestaña sin disparar refrescos ni consumir el *cooldown* de 30 s.
   * En tarjetas individuales, pulsar la **cabecera completa** (icono, título, `#código`, botón `↻`) o el **pie** (salvo `Ver N más`) actualiza los datos; en pausa / sin llegadas / no disponible, pulsar **en cualquier parte** actualiza los datos (si `tap_to_refresh` está activo).
@@ -42,7 +42,7 @@ Tarjeta personalizada **no oficial** de Lovelace para **Home Assistant** con dis
 * **Refresco bajo demanda con detección automática:** descubre automáticamente el botón `button.<parada>_actualizar` de cada dispositivo (sin depender del idioma ni del `entity_id`), con indicador de carga y aviso de *cooldown* de 30 s independientes por parada.
 * **Expansión sin recargar:** si hay más guaguas que `max_arrivals`, el enlace **`Ver N más`** despliega el resto sin disparar una nueva consulta.
 * **Preparada para vistas por Secciones (*Sections*):** implementa `getGridOptions()` y `getCardSize()`, localización automática en **español e inglés**, modo compacto y filtro opcional de líneas a nivel de tarjeta o por parada.
-* **Paquete único autocontenido:** un solo archivo ES module (`ha-titsa-card.js`, ~23 KB gzip) sin dependencias externas en tiempo de ejecución.
+* **Paquete único autocontenido:** un solo archivo ES module (`ha-titsa-card.js`, ~27 KB gzip) sin dependencias externas en tiempo de ejecución.
 
 ---
 
@@ -93,7 +93,7 @@ Necesitas tener instalada y configurada la integración comunitaria **[`alejandr
 
 1. Edita tu panel de Home Assistant y pulsa **Añadir tarjeta**.
 2. Busca **`Tarjeta de parada TITSA`** *(o **`TITSA Bus Stop Card`** si usas Home Assistant en inglés)*.
-3. Selecciona **una o varias paradas TITSA** en el selector principal: con 1 parada funciona en modo individual (con opción `collapse_when_paused`); al elegir 2 o más activa automáticamente el **modo multi-parada agrupado** con sus opciones (`accordion` y `auto_expand_active`). Los *overrides* avanzados por parada definidos en YAML se preservan al editar desde la interfaz.
+3. Selecciona **una o varias paradas TITSA** en el selector principal: con 1 parada funciona en modo individual (con opción `collapse_when_paused`); al elegir 2 o más activa automáticamente el **modo multi-parada agrupado** con reordenación mediante **arrastrar y soltar** (y botones `↑`/`↓` para móvil y teclado) y sus opciones (`accordion` y `auto_expand_active`). Los *overrides* avanzados por parada definidos en YAML se preservan al editar o reordenar desde la interfaz.
 
 ### Configuración en YAML
 

@@ -917,4 +917,71 @@ export const cardStyles = css`
     font-weight: 500;
     color: var(--secondary-text-color);
   }
+
+  /* ── Manual snapshot validity countdown & micro progress bar ── */
+  .manual-tag {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .manual-tag.expiring,
+  .stop-status-chip.manual.expiring {
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+  }
+
+  .stop-status-chip.manual {
+    background: var(--titsa-green-tint);
+    color: var(--titsa-urgent-fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  ha-card.dark .manual-tag.expiring,
+  ha-card.dark .stop-status-chip.manual.expiring {
+    color: #fbbf24;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    ha-card:not(.light) .manual-tag.expiring,
+    ha-card:not(.light) .stop-status-chip.manual.expiring {
+      color: #fbbf24;
+    }
+  }
+
+  .ttl-track {
+    width: 100%;
+    height: 2px;
+    background: var(--divider-color, rgba(127, 127, 127, 0.14));
+    overflow: hidden;
+  }
+
+  .ttl-bar {
+    height: 100%;
+    background: var(--titsa-green);
+    transform-origin: left center;
+    transition:
+      width 950ms linear,
+      background-color 250ms ease;
+  }
+
+  .ttl-bar.expiring {
+    background: #d97706;
+  }
+
+  ha-card.dark .ttl-bar.expiring {
+    background: #fbbf24;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    ha-card:not(.light) .ttl-bar.expiring {
+      background: #fbbf24;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ttl-bar,
+    .stop-chevron,
+    .row-chevron {
+      transition: none;
+    }
+  }
 `;

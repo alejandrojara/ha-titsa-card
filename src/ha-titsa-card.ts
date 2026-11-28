@@ -20,6 +20,7 @@ import type {
 import {
   buildTitsaLineUrl,
   computeLiveMinutes,
+  computeManualSnapshotCountdown,
   extractArrivalsFromEntity,
   findDefaultTitsaSensor,
   findRefreshButtonForEntity,
@@ -31,6 +32,7 @@ import {
   normalizeLineCode,
   resolveConfiguredStops,
 } from "./utils";
+import type { ManualSnapshotCountdown } from "./utils";
 
 const DEFAULT_CONFIG: Omit<TitsaCardConfig, "type" | "entity"> = {
   style: "marquesina",
@@ -47,6 +49,8 @@ const DEFAULT_CONFIG: Omit<TitsaCardConfig, "type" | "entity"> = {
 };
 
 const MAX_PEEK_CHIPS = 4;
+const PENDING_OPEN_TTL_MS = 15_000;
+const EXPIRING_SOON_SECONDS = 30;
 
 interface ComputedStopState {
   config: TitsaStopEntryConfig;
@@ -59,6 +63,7 @@ interface ComputedStopState {
   isUnavailable: boolean;
   isPaused: boolean;
   effectiveManualSnapshot: boolean;
+  manualCountdown: ManualSnapshotCountdown | null;
   showPausedState: boolean;
   isLiveActive: boolean;
   arrivals: TitsaArrival[];
@@ -83,17 +88,27 @@ export class HaTitsaCard extends LitElement {
   @state() private _stopRefreshing: Record<string, boolean> = {};
   @state() private _stopNotice: Record<string, string | null> = {};
 
+  private _resolvedStops: TitsaStopEntryConfig[] = [];
   private _stopPrevLive = new Map<string, boolean>();
-  private _stopPendingOpen = new Set<string>();
+  private _stopPendingOpen = new Map<string, number>();
+  private _stopManualRefreshedAt = new Map<string, number>();
+  private _lastSyncedLocale?: string;
   private _tickTimer?: number;
+  private _countdownTimer?: number;
   private _noticeTimer?: number;
   private _refreshTimer?: number;
   private _stopNoticeTimers = new Map<string, number>();
   private _stopRefreshTimers = new Map<string, number>();
+  private _hasActiveManualSnapshot = false;
 
   private _handleVisibilityChange = (): void => {
-    if (typeof document !== "undefined" && !document.hidden) {
+    if (typeof document === "undefined") return;
+    if (document.hidden) {
+      this._stopTickTimers();
+    } else {
       this._nowMs = Date.now();
+      this._startBaseTickTimer();
+      this._syncCountdownTimer();
     }
   };
 
@@ -122,7 +137,7 @@ export class HaTitsaCard extends LitElement {
         ? Math.min(12, Math.floor(config.max_arrivals))
         : DEFAULT_CONFIG.max_arrivals;
 
-    const prevKeys = resolveConfiguredStops(this._config).map((s) => s.entity);
+    const prevKeys = this._resolvedStops.map((s) => s.entity);
     const nextConfig: TitsaCardConfig = {
       ...DEFAULT_CONFIG,
       ...config,
@@ -133,30 +148,89 @@ export class HaTitsaCard extends LitElement {
       auto_expand_active: config.auto_expand_active !== false,
       collapse_when_paused: Boolean(config.collapse_when_paused),
     };
-    const nextKeys = resolveConfiguredStops(nextConfig).map((s) => s.entity);
+    const nextStops = resolveConfiguredStops(nextConfig);
+    const nextKeySet = new Set(nextStops.map((s) => s.entity));
 
-    // Prune per-stop state for removed stops while preserving active state for unchanged stops
-    const nextKeySet = new Set(nextKeys);
+    // Prune state and timers for removed stops cleanly without mutating reactive maps in place
+    let removedAny = false;
+    const nextExpanded = { ...this._stopExpanded };
+    const nextListExpanded = { ...this._stopListExpanded };
+    const nextRefreshing = { ...this._stopRefreshing };
+    const nextNotice = { ...this._stopNotice };
     for (const oldKey of prevKeys) {
       if (!nextKeySet.has(oldKey)) {
+        removedAny = true;
         this._stopPrevLive.delete(oldKey);
         this._stopPendingOpen.delete(oldKey);
-        delete this._stopExpanded[oldKey];
-        delete this._stopListExpanded[oldKey];
-        delete this._stopRefreshing[oldKey];
-        delete this._stopNotice[oldKey];
+        this._stopManualRefreshedAt.delete(oldKey);
+        const nTimer = this._stopNoticeTimers.get(oldKey);
+        if (nTimer !== undefined) {
+          window.clearTimeout(nTimer);
+          this._stopNoticeTimers.delete(oldKey);
+        }
+        const rTimer = this._stopRefreshTimers.get(oldKey);
+        if (rTimer !== undefined) {
+          window.clearTimeout(rTimer);
+          this._stopRefreshTimers.delete(oldKey);
+        }
+        delete nextExpanded[oldKey];
+        delete nextListExpanded[oldKey];
+        delete nextRefreshing[oldKey];
+        delete nextNotice[oldKey];
       }
     }
+    if (removedAny) {
+      this._stopExpanded = nextExpanded;
+      this._stopListExpanded = nextListExpanded;
+      this._stopRefreshing = nextRefreshing;
+      this._stopNotice = nextNotice;
+    }
 
+    this._resolvedStops = nextStops;
     this._config = nextConfig;
+  }
+
+  private _startBaseTickTimer(): void {
+    if (this._tickTimer !== undefined) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    this._tickTimer = window.setInterval(() => {
+      this._nowMs = Date.now();
+    }, 15_000);
+  }
+
+  private _stopTickTimers(): void {
+    if (this._tickTimer !== undefined) {
+      window.clearInterval(this._tickTimer);
+      this._tickTimer = undefined;
+    }
+    if (this._countdownTimer !== undefined) {
+      window.clearInterval(this._countdownTimer);
+      this._countdownTimer = undefined;
+    }
+  }
+
+  /**
+   * Run a 1-second tick ONLY while at least one stop has an active manual snapshot
+   * and the tab is visible; stop immediately once all manual snapshots expire.
+   */
+  private _syncCountdownTimer(): void {
+    const isHidden = typeof document !== "undefined" && document.hidden;
+    const needsSecondTick = this.isConnected && !isHidden && this._hasActiveManualSnapshot;
+    if (needsSecondTick && this._countdownTimer === undefined) {
+      this._countdownTimer = window.setInterval(() => {
+        this._nowMs = Date.now();
+      }, 1_000);
+    } else if (!needsSecondTick && this._countdownTimer !== undefined) {
+      window.clearInterval(this._countdownTimer);
+      this._countdownTimer = undefined;
+    }
   }
 
   public connectedCallback(): void {
     super.connectedCallback();
     this._nowMs = Date.now();
-    this._tickTimer = window.setInterval(() => {
-      this._nowMs = Date.now();
-    }, 15_000);
+    this._startBaseTickTimer();
+    this._syncCountdownTimer();
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this._handleVisibilityChange);
     }
@@ -164,10 +238,7 @@ export class HaTitsaCard extends LitElement {
 
   public disconnectedCallback(): void {
     super.disconnectedCallback();
-    if (this._tickTimer !== undefined) {
-      window.clearInterval(this._tickTimer);
-      this._tickTimer = undefined;
-    }
+    this._stopTickTimers();
     if (this._noticeTimer !== undefined) {
       window.clearTimeout(this._noticeTimer);
       this._noticeTimer = undefined;
@@ -189,6 +260,39 @@ export class HaTitsaCard extends LitElement {
     }
   }
 
+  /**
+   * Skip unrelated Home Assistant state updates so the card only re-renders when
+   * one of its configured TITSA entities, refresh buttons, locale, theme, or own state changes.
+   */
+  protected shouldUpdate(changedProperties: PropertyValues): boolean {
+    if (changedProperties.size === 1 && changedProperties.has("hass")) {
+      const oldHass = changedProperties.get("hass") as HomeAssistant | undefined;
+      const newHass = this.hass;
+      if (!oldHass || !newHass) return true;
+      if (oldHass.themes?.darkMode !== newHass.themes?.darkMode) return true;
+      if (resolveLocale(oldHass) !== resolveLocale(newHass)) return true;
+
+      if (this._resolvedStops.length === 0) {
+        return true;
+      }
+
+      const isMulti = this._resolvedStops.length > 1;
+      for (const stopCfg of this._resolvedStops) {
+        const id = stopCfg.entity;
+        if (oldHass.states[id] !== newHass.states[id]) return true;
+        if (oldHass.entities?.[id] !== newHass.entities?.[id]) return true;
+        const overrideBtn =
+          stopCfg.refresh_entity ?? (!isMulti ? this._config?.refresh_entity : undefined);
+        const oldBtn = findRefreshButtonForEntity(oldHass, id, overrideBtn);
+        const newBtn = findRefreshButtonForEntity(newHass, id, overrideBtn);
+        if (oldBtn !== newBtn) return true;
+        if (newBtn && oldHass.states[newBtn] !== newHass.states[newBtn]) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
   protected willUpdate(changedProperties: PropertyValues): void {
     super.willUpdate(changedProperties);
     if (
@@ -196,13 +300,13 @@ export class HaTitsaCard extends LitElement {
       changedProperties.has("_config") ||
       changedProperties.has("_nowMs")
     ) {
-      this._syncMultiStopStates();
+      this._syncDynamicStates();
     }
   }
 
   public getCardSize(): number {
     if (!this._config) return 3;
-    const stops = resolveConfiguredStops(this._config);
+    const stops = this._resolvedStops;
     if (stops.length > 1) {
       const locale = resolveLocale(this.hass);
       const showHeader = this._shouldShowMultiHeader();
@@ -297,8 +401,17 @@ export class HaTitsaCard extends LitElement {
     const isPaused = Boolean(attrs.polling_paused);
     const isManualSnapshot = Boolean(attrs.manual_snapshot);
     const isStalePausedSnapshot =
-      isPaused && isPausedSnapshotStale(attrs.last_estimation, this._nowMs);
+      isPaused &&
+      isPausedSnapshotStale(attrs.last_estimation, this._nowMs, 4 * 60_000, entityObj?.last_updated);
     const effectiveManualSnapshot = isManualSnapshot && !isStalePausedSnapshot;
+    const manualCountdown = effectiveManualSnapshot
+      ? computeManualSnapshotCountdown(
+          entityObj,
+          attrs,
+          this._nowMs,
+          this._stopManualRefreshedAt.get(stopCfg.entity),
+        )
+      : null;
     const arrivals = this._getFilteredArrivalsForStop(stopCfg);
     const showPausedState =
       isPaused && (isStalePausedSnapshot || (!isManualSnapshot && arrivals.length === 0));
@@ -317,6 +430,7 @@ export class HaTitsaCard extends LitElement {
       isUnavailable,
       isPaused,
       effectiveManualSnapshot,
+      manualCountdown,
       showPausedState,
       isLiveActive,
       arrivals,
@@ -326,18 +440,38 @@ export class HaTitsaCard extends LitElement {
   }
 
   /**
-   * Keep multi-stop expansion state in sync with live/paused/expired transitions:
-   * - Folded by default when paused/expired.
-   * - Auto-expands on paused -> live transition (manual query or active polling if auto_expand_active).
+   * Synchronize active manual countdown timers and multi-stop expansion states:
+   * - Runs the 1-second timer only when at least one stop has an active manual snapshot.
+   * - Auto-expands on paused -> live transitions (manual query or active polling if auto_expand_active).
    * - Auto-collapses automatically when manual snapshot expires (TTL) or polling pauses.
+   * - Enforces exclusive accordion invariant immediately if `accordion: true` is toggled on.
    * - Preserves user manual fold/unfold choices across steady-state live polls.
    */
-  private _syncMultiStopStates(): void {
-    if (!this._config) return;
-    const stops = resolveConfiguredStops(this._config);
-    if (stops.length <= 1) return;
+  private _syncDynamicStates(): void {
+    if (!this._config) {
+      this._hasActiveManualSnapshot = false;
+      this._syncCountdownTimer();
+      return;
+    }
 
+    const stops = this._resolvedStops;
     const locale = resolveLocale(this.hass);
+    const isMulti = stops.length > 1;
+    const computed = stops.map((s) => this._computeStopState(s, locale, isMulti));
+
+    let anyManualActive = false;
+    for (const st of computed) {
+      if (st.effectiveManualSnapshot && st.manualCountdown) {
+        anyManualActive = true;
+      } else if (!st.effectiveManualSnapshot) {
+        this._stopManualRefreshedAt.delete(st.key);
+      }
+    }
+    this._hasActiveManualSnapshot = anyManualActive;
+    this._syncCountdownTimer();
+
+    if (!isMulti) return;
+
     const autoExpandActive = this._config.auto_expand_active !== false;
     const exclusive = Boolean(this._config.accordion);
     const nextExpanded: Record<string, boolean> = { ...this._stopExpanded };
@@ -345,12 +479,18 @@ export class HaTitsaCard extends LitElement {
     let newlyOpenedKey: string | null = null;
     let anyOpenOnInit = Object.values(nextExpanded).some(Boolean);
 
-    for (const stopCfg of stops) {
-      const st = this._computeStopState(stopCfg, locale, true);
+    for (const st of computed) {
       const prevLive = this._stopPrevLive.get(st.key);
 
+      // Expire stale pending-open markers (e.g. if a manual refresh never brought live data)
+      const pendingTs = this._stopPendingOpen.get(st.key);
+      const hasFreshPending =
+        pendingTs !== undefined && this._nowMs - pendingTs <= PENDING_OPEN_TTL_MS;
+      if (pendingTs !== undefined && !hasFreshPending) {
+        this._stopPendingOpen.delete(st.key);
+      }
+
       if (prevLive === undefined) {
-        // Initial observation of this stop
         if (st.isLiveActive) {
           const shouldOpen = st.effectiveManualSnapshot || autoExpandActive;
           const allowOpen = shouldOpen && (!exclusive || !anyOpenOnInit);
@@ -361,16 +501,13 @@ export class HaTitsaCard extends LitElement {
         }
         expandedChanged = true;
       } else if (!prevLive && st.isLiveActive) {
-        // Transition: paused/unavailable -> live (manual refresh or schedule window ON)
-        const pending = this._stopPendingOpen.has(st.key);
         this._stopPendingOpen.delete(st.key);
-        if (pending || st.effectiveManualSnapshot || autoExpandActive) {
+        if (hasFreshPending || st.effectiveManualSnapshot || autoExpandActive) {
           nextExpanded[st.key] = true;
           newlyOpenedKey = st.key;
           expandedChanged = true;
         }
       } else if (prevLive && !st.isLiveActive) {
-        // Transition: live -> paused/expired/unavailable -> auto-collapse!
         this._stopPendingOpen.delete(st.key);
         if (nextExpanded[st.key]) {
           nextExpanded[st.key] = false;
@@ -387,10 +524,15 @@ export class HaTitsaCard extends LitElement {
       this._stopPrevLive.set(st.key, st.isLiveActive);
     }
 
-    if (exclusive && newlyOpenedKey) {
-      for (const stopCfg of stops) {
-        if (stopCfg.entity !== newlyOpenedKey && nextExpanded[stopCfg.entity]) {
-          nextExpanded[stopCfg.entity] = false;
+    // Enforce exclusive accordion both on new open and when toggled dynamically in editor
+    if (exclusive) {
+      let keptKey = newlyOpenedKey;
+      for (const st of computed) {
+        if (!nextExpanded[st.key]) continue;
+        if (!keptKey) {
+          keptKey = st.key;
+        } else if (st.key !== keptKey) {
+          nextExpanded[st.key] = false;
           expandedChanged = true;
         }
       }
@@ -429,10 +571,11 @@ export class HaTitsaCard extends LitElement {
     ev?.stopPropagation();
     if (!this.hass || !this._config || this._refreshing) return;
 
-    const singleStop = resolveConfiguredStops(this._config)[0];
+    const singleStop = this._resolvedStops[0];
+    const entityId = singleStop?.entity ?? this._config.entity;
     const buttonEntity = findRefreshButtonForEntity(
       this.hass,
-      singleStop?.entity ?? this._config.entity,
+      entityId,
       singleStop?.refresh_entity ?? this._config.refresh_entity,
     );
     if (!buttonEntity) {
@@ -446,7 +589,11 @@ export class HaTitsaCard extends LitElement {
       await this.hass.callService("button", "press", undefined, {
         entity_id: buttonEntity,
       });
-      this._nowMs = Date.now();
+      const now = Date.now();
+      if (entityId) {
+        this._stopManualRefreshedAt.set(entityId, now);
+      }
+      this._nowMs = now;
     } catch (err: unknown) {
       this._showNotice(formatServiceError(this.hass, err));
     } finally {
@@ -475,7 +622,7 @@ export class HaTitsaCard extends LitElement {
     }
 
     if (openOnData) {
-      this._stopPendingOpen.add(stopKey);
+      this._stopPendingOpen.set(stopKey, Date.now());
     }
     this._stopRefreshing = { ...this._stopRefreshing, [stopKey]: true };
     this._stopNotice = { ...this._stopNotice, [stopKey]: null };
@@ -483,7 +630,9 @@ export class HaTitsaCard extends LitElement {
       await this.hass.callService("button", "press", undefined, {
         entity_id: stopState.refreshButton,
       });
-      this._nowMs = Date.now();
+      const now = Date.now();
+      this._stopManualRefreshedAt.set(stopKey, now);
+      this._nowMs = now;
     } catch (err: unknown) {
       this._stopPendingOpen.delete(stopKey);
       this._showStopNotice(stopKey, formatServiceError(this.hass, err));
@@ -505,14 +654,12 @@ export class HaTitsaCard extends LitElement {
     const stopKey = stopState.key;
 
     if (!stopState.isLiveActive) {
-      // Paused / expired / unavailable: tap queries on-demand (if tap_to_refresh is enabled)
       if (this._config.tap_to_refresh && stopState.refreshButton) {
         void this._triggerStopRefresh(stopState, true);
       }
       return;
     }
 
-    // Live/valid stop: toggle expand/collapse locally WITHOUT triggering refresh or burning cooldown
     const currentlyOpen = Boolean(this._stopExpanded[stopKey]);
     if (currentlyOpen) {
       this._stopExpanded = { ...this._stopExpanded, [stopKey]: false };
@@ -521,7 +668,7 @@ export class HaTitsaCard extends LitElement {
 
     if (this._config.accordion) {
       const next: Record<string, boolean> = {};
-      for (const s of resolveConfiguredStops(this._config)) {
+      for (const s of this._resolvedStops) {
         next[s.entity] = s.entity === stopKey;
       }
       this._stopExpanded = next;
@@ -570,7 +717,7 @@ export class HaTitsaCard extends LitElement {
     if (!this._config?.tap_to_refresh) return;
     if (this._isInteractiveChildTarget(ev)) return;
     ev.stopPropagation();
-    const singleStop = resolveConfiguredStops(this._config)[0];
+    const singleStop = this._resolvedStops[0];
     const buttonEntity = findRefreshButtonForEntity(
       this.hass,
       singleStop?.entity ?? this._config.entity,
@@ -587,7 +734,7 @@ export class HaTitsaCard extends LitElement {
     if (ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
       ev.stopPropagation();
-      const singleStop = resolveConfiguredStops(this._config)[0];
+      const singleStop = this._resolvedStops[0];
       const buttonEntity = findRefreshButtonForEntity(
         this.hass,
         singleStop?.entity ?? this._config.entity,
@@ -602,6 +749,34 @@ export class HaTitsaCard extends LitElement {
   private _toggleExpanded(ev: Event): void {
     ev.stopPropagation();
     this._expanded = !this._expanded;
+  }
+
+  private _renderManualTag(countdown: ManualSnapshotCountdown | null) {
+    const isExpiring =
+      countdown !== null && countdown.remainingSeconds <= EXPIRING_SOON_SECONDS;
+    const label = countdown
+      ? `${localize(this.hass, "manual_badge")} · ${countdown.formatted}`
+      : localize(this.hass, "manual_badge");
+    const tooltip = localize(this.hass, "manual_countdown_tooltip");
+    return html`<span
+      class="manual-tag ${isExpiring ? "expiring" : ""}"
+      title=${tooltip}
+      >${label}</span
+    >`;
+  }
+
+  private _renderTtlBar(countdown: ManualSnapshotCountdown | null) {
+    if (!countdown) return nothing;
+    const pct = (countdown.ratio * 100).toFixed(2);
+    const isExpiring = countdown.remainingSeconds <= EXPIRING_SOON_SECONDS;
+    return html`
+      <div class="ttl-track" aria-hidden="true">
+        <div
+          class="ttl-bar ${isExpiring ? "expiring" : ""}"
+          style="width: ${pct}%"
+        ></div>
+      </div>
+    `;
   }
 
   private _renderArrivalRow(arrival: TitsaArrival, locale: string, openLineUrl: boolean) {
@@ -813,6 +988,16 @@ export class HaTitsaCard extends LitElement {
                       <span>${localize(this.hass, "stop_paused_short")}</span>
                     </span>
                   `;
+            } else if (!isOpen && st.effectiveManualSnapshot && st.manualCountdown) {
+              const expiring = st.manualCountdown.remainingSeconds <= EXPIRING_SOON_SECONDS;
+              statusChip = html`
+                <span
+                  class="stop-status-chip manual ${expiring ? "expiring" : ""}"
+                  title=${localize(this.hass, "manual_countdown_tooltip")}
+                >
+                  ${st.manualCountdown.formatted}
+                </span>
+              `;
             }
 
             let toggleAria: string;
@@ -926,9 +1111,7 @@ export class HaTitsaCard extends LitElement {
                                       >`
                                     : nothing}
                                   ${st.effectiveManualSnapshot
-                                    ? html`<span class="manual-tag"
-                                        >${localize(this.hass, "manual_badge")}</span
-                                      >`
+                                    ? this._renderManualTag(st.manualCountdown)
                                     : nothing}
                                 </div>
                                 ${hiddenCount > 0
@@ -953,6 +1136,8 @@ export class HaTitsaCard extends LitElement {
                       </div>
                     `
                   : nothing}
+
+                ${st.effectiveManualSnapshot ? this._renderTtlBar(st.manualCountdown) : nothing}
               </section>
             `;
           })}
@@ -964,8 +1149,12 @@ export class HaTitsaCard extends LitElement {
   protected render() {
     if (!this._config) return nothing;
 
-    syncCustomCardMetadata(this.hass);
     const locale = resolveLocale(this.hass);
+    if (locale !== this._lastSyncedLocale) {
+      syncCustomCardMetadata(this.hass);
+      this._lastSyncedLocale = locale;
+    }
+
     const themeClass =
       this.hass?.themes?.darkMode === true
         ? "dark"
@@ -973,7 +1162,7 @@ export class HaTitsaCard extends LitElement {
           ? "light"
           : "";
 
-    const stops = resolveConfiguredStops(this._config);
+    const stops = this._resolvedStops;
     if (stops.length > 1) {
       return this._renderMultiStopCard(stops, locale, themeClass);
     }
@@ -1165,7 +1354,7 @@ export class HaTitsaCard extends LitElement {
                       >`
                     : nothing}
                   ${st.effectiveManualSnapshot
-                    ? html`<span class="manual-tag">${localize(this.hass, "manual_badge")}</span>`
+                    ? this._renderManualTag(st.manualCountdown)
                     : nothing}
                 </div>
                 ${hiddenCount > 0
@@ -1179,6 +1368,10 @@ export class HaTitsaCard extends LitElement {
                   : nothing}
               </div>
             `
+          : nothing}
+
+        ${!compactPaused && st.effectiveManualSnapshot
+          ? this._renderTtlBar(st.manualCountdown)
           : nothing}
       </ha-card>
     `;
