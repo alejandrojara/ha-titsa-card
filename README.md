@@ -1,13 +1,13 @@
 # Tarjeta TITSA para Home Assistant (`ha-titsa-card`)
 
-[![CI](https://github.com/alejandrojara/ha-titsa-card/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandrojara/ha-titsa-card/actions/workflows/ci.yml)
-[![HACS](https://github.com/alejandrojara/ha-titsa-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/alejandrojara/ha-titsa-card/actions/workflows/hacs.yml)
+[![CI](https://github.com/droscuro/ha-titsa-card/actions/workflows/ci.yml/badge.svg)](https://github.com/droscuro/ha-titsa-card/actions/workflows/ci.yml)
+[![HACS](https://github.com/droscuro/ha-titsa-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/droscuro/ha-titsa-card/actions/workflows/hacs.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Tarjeta personalizada **no oficial** de Lovelace para **Home Assistant** con diseño estilo **marquesina TITSA** (y estilo **minimalista** nativo) para consultar en tiempo real las próximas guaguas de **TITSA (Tenerife)** junto con la integración [`alejandrojara/ha-titsa`](https://github.com/alejandrojara/ha-titsa).
+Tarjeta personalizada **no oficial** de Lovelace para **Home Assistant** con diseño estilo **marquesina TITSA** (y estilo **minimalista** nativo) para consultar en tiempo real las próximas guaguas de **TITSA (Tenerife)** junto con la integración [`droscuro/ha-titsa`](https://github.com/droscuro/ha-titsa).
 
 > [!IMPORTANT]
-> **Componente no oficial:** Este proyecto es una tarjeta comunitaria independiente desarrollada por terceros. **No está afiliado, patrocinado, avalado ni soportado oficialmente por Transportes Interurbanos de Tenerife, S.A. (TITSA) ni por el Cabildo Insular de Tenerife.** Para soporte o incidencias técnicas de esta tarjeta utiliza únicamente el [issue tracker de este repositorio](https://github.com/alejandrojara/ha-titsa-card/issues) y nunca los canales de atención al cliente de TITSA.
+> **Componente no oficial:** Este proyecto es una tarjeta comunitaria independiente desarrollada por terceros. **No está afiliado, patrocinado, avalado ni soportado oficialmente por Transportes Interurbanos de Tenerife, S.A. (TITSA) ni por el Cabildo Insular de Tenerife.** Para soporte o incidencias técnicas de esta tarjeta utiliza únicamente el [issue tracker de este repositorio](https://github.com/droscuro/ha-titsa-card/issues) y nunca los canales de atención al cliente de TITSA.
 
 ---
 
@@ -48,7 +48,7 @@ Tarjeta personalizada **no oficial** de Lovelace para **Home Assistant** con dis
 
 ## Requisitos previos
 
-Necesitas tener instalada y configurada la integración comunitaria **[`alejandrojara/ha-titsa`](https://github.com/alejandrojara/ha-titsa)** en tu instancia de Home Assistant.
+Necesitas tener instalada y configurada la integración comunitaria **[`droscuro/ha-titsa`](https://github.com/droscuro/ha-titsa)** en tu instancia de Home Assistant.
 
 ---
 
@@ -56,15 +56,15 @@ Necesitas tener instalada y configurada la integración comunitaria **[`alejandr
 
 ### Mediante HACS (recomendado)
 
-[![Añadir repositorio a HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alejandrojara&repository=ha-titsa-card&category=plugin)
+[![Añadir repositorio a HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=droscuro&repository=ha-titsa-card&category=plugin)
 
-1. Pulsa el botón superior (o añade `https://github.com/alejandrojara/ha-titsa-card` como repositorio personalizado de categoría **Dashboard** / **Lovelace** en HACS).
+1. Pulsa el botón superior (o añade `https://github.com/droscuro/ha-titsa-card` como repositorio personalizado de categoría **Dashboard** / **Lovelace** en HACS).
 2. Instala **TITSA Card**.
 3. Recarga el navegador (caché forzada) cuando HACS te lo indique.
 
 ### Instalación manual
 
-1. Descarga `ha-titsa-card.js` desde la última [Release](https://github.com/alejandrojara/ha-titsa-card/releases).
+1. Descarga `ha-titsa-card.js` desde la última [Release](https://github.com/droscuro/ha-titsa-card/releases).
 2. Cópialo en `<config>/www/ha-titsa-card.js`.
 3. Añade el recurso en **Ajustes → Paneles de control → ⋮ → Recursos**:
    * **URL:** `/local/ha-titsa-card.js`

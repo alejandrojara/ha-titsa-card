@@ -19,7 +19,7 @@
     "tenerife",
     "public-transport"
   ],
-  "author": "Alejandro Jara",
+  "author": "droscuro",
   "license": "MIT",
   "dependencies": {
     "lit": "^3.2.1"

@@ -15,7 +15,7 @@ if (!window.customCards.some((card) => card.type === "ha-titsa-card")) {
     name: localize(undefined, "card_name"),
     description: localize(undefined, "card_description"),
     preview: true,
-    documentationURL: "https://github.com/alejandrojara/ha-titsa-card",
+    documentationURL: "https://github.com/droscuro/ha-titsa-card",
   });
 }
 
