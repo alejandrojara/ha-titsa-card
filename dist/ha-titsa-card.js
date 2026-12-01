@@ -3340,7 +3340,7 @@ window.customCards.some((t) => t.type === "ha-titsa-card") || window.customCards
   name: h(void 0, "card_name"),
   description: h(void 0, "card_description"),
   preview: !0,
-  documentationURL: "https://github.com/alejandrojara/ha-titsa-card"
+  documentationURL: "https://github.com/droscuro/ha-titsa-card"
 });
 console.info(
   `%c HA-TITSA-CARD %c v${It} `,
